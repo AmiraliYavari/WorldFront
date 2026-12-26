@@ -22,6 +22,7 @@ Production:
 
 ## What works now
 
+- 3D menu and HUD with icons; Persian, English, Arabic, Turkish and Russian (RTL for Persian and Arabic)
 - 175 territories from Natural Earth 1:110m data, land borders and sea lanes, zoom/pan/pinch
 - Political, military and terrain views
 - 1–11 AI nations, neutral conquest, combat with terrain and forts, naval transport

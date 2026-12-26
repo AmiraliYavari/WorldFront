@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { geoArea, geoCentroid, geoEquirectangular, geoPath } from 'd3-geo';
 import { feature, neighbors } from 'topojson-client';
+import countries from 'i18n-iso-countries';
 
 const topo = JSON.parse(readFileSync(new URL('../node_modules/world-atlas/countries-110m.json', import.meta.url)));
 const skip = new Set(['Antarctica', 'Fr. S. Antarctic Lands']);
@@ -40,6 +41,7 @@ const territories = keep.map((old, id) => {
   const [cx, cy] = projection(geoCentroid(largest));
   return {
     id, name,
+    code: countries.numericToAlpha2(features[old].id ?? '') ?? (name === 'Kosovo' ? 'XK' : null),
     terrain: mountains.has(name) ? 'mountain' : desert.has(name) ? 'desert' : forest.has(name) ? 'forest' : 'plains',
     area: Math.round(geoArea(f) * 6371 ** 2 / 1000), // thousands of km²
     center: [r1(cx), r1(cy)],

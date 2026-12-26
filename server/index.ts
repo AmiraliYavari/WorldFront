@@ -6,14 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { Game } from '../shared/engine';
 import map from '../shared/map.json';
-import type { ServerMessage, Speed, WorldMap } from '../shared/types';
+import type { Msg, ServerMessage, Speed, WorldMap } from '../shared/types';
 import { parse } from './protocol';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const MAX_SESSIONS = 200;
 const RESUME_MS = 5 * 60_000;
 const dist = fileURLToPath(new URL('../dist', import.meta.url));
-const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff': 'font/woff', '.woff2': 'font/woff2' };
 
 interface Session { token: string; game: Game; speed: Speed; socket: WebSocket | null; lostAt: number; }
 const sessions = new Map<string, Session>();
@@ -46,24 +46,24 @@ wss.on('connection', (ws) => {
   ws.on('message', (data) => {
     if (--budget < 0) return ws.close(4008, 'Rate limit');
     const m = parse(data.toString());
-    if (!m) return send(ws, { t: 'error', message: 'Invalid message' });
+    if (!m) return send(ws, { t: 'error', key: 'invalid' });
     if (m.t === 'create') {
       if (session) sessions.delete(session.token);
-      if (sessions.size >= MAX_SESSIONS) return send(ws, { t: 'error', message: 'Server is full', fatal: true });
+      if (sessions.size >= MAX_SESSIONS) return send(ws, { t: 'error', key: 'full', fatal: true });
       const s: Session = { token: randomUUID(), game: new Game(map as unknown as WorldMap, m.name, m.bots), speed: 1, socket: null, lostAt: 0 };
       sessions.set(s.token, s);
       return attach(s);
     }
     if (m.t === 'resume') {
       const s = sessions.get(m.token);
-      return s ? attach(s) : send(ws, { t: 'error', message: 'That game is no longer available', fatal: true });
+      return s ? attach(s) : send(ws, { t: 'error', key: 'gone', fatal: true });
     }
-    if (!session || session.socket !== ws) return send(ws, { t: 'error', message: 'No active game', fatal: true });
-    let error: string | null = null;
+    if (!session || session.socket !== ws) return send(ws, { t: 'error', key: 'noGame', fatal: true });
+    let error: Msg | null = null;
     if (m.t === 'spawn') error = session.game.spawn(m.territory);
     else if (m.t === 'speed') session.speed = m.speed;
-    else error = session.speed === 0 ? 'Unpause to give orders' : session.game.command(0, m.command);
-    if (error) send(ws, { t: 'error', message: error });
+    else error = session.speed === 0 ? { key: 'paused' } : session.game.command(0, m.command);
+    if (error) send(ws, { t: 'error', ...error });
     push(session);
   });
 

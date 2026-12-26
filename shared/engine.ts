@@ -1,6 +1,6 @@
 // Deterministic simulation. Only the server runs it; clients receive snapshots.
 import * as R from './rules';
-import type { Army, Command, GameState, Nation, WorldMap } from './types';
+import type { Army, Command, GameState, Msg, Nation, WorldMap } from './types';
 
 const COLORS = [0xc8323c, 0x3d7dd8, 0x3fa66b, 0xd99a2b, 0x8b5fd0, 0x2aa7a1, 0xd66b9f, 0x9aa83a, 0xd8703a, 0x5f6fd9, 0x7fb4d6, 0xa87358];
 const BOT_NAMES = ['Iron Pact', 'Meridian League', 'Northern Accord', 'Cobalt Union', 'Ashen Dominion', 'Coral Republic', 'Tideholm', 'Verdant Front', 'Amber Coalition', 'Obsidian State', 'Silver Concord'];
@@ -45,9 +45,9 @@ export class Game {
     t.owner = nation; t.troops = 40; t.population += 40; t.farm = 1; t.factory = 1;
   }
 
-  spawn(territory: number): string | null {
-    if (this.state.phase !== 'spawn') return 'The game has already started';
-    if (!this.map.territories[territory]) return 'Unknown territory';
+  spawn(territory: number): Msg | null {
+    if (this.state.phase !== 'spawn') return { key: 'started' };
+    if (!this.map.territories[territory]) return { key: 'unknownTerritory' };
     this.claim(0, territory);
     const taken = [territory];
     for (const n of this.state.nations.slice(1)) {
@@ -68,50 +68,50 @@ export class Game {
     }
     this.state.phase = 'running';
     this.recount();
-    this.note(`${this.state.nations[0]!.name} founded in ${this.map.territories[territory]!.name}`);
+    this.note('founded', { a: 0, t: territory });
     return null;
   }
 
   /** Validates and applies a command. Returns an error message, or null on success. */
-  command(nationId: number, c: Command): string | null {
+  command(nationId: number, c: Command): Msg | null {
     const s = this.state, n = s.nations[nationId];
-    if (s.phase !== 'running' || !n?.alive) return 'You cannot act right now';
+    if (s.phase !== 'running' || !n?.alive) return { key: 'cannotAct' };
     if (c.type === 'tax') {
-      if (!Object.hasOwn(R.TAX, c.rate)) return 'Invalid tax rate';
+      if (!Object.hasOwn(R.TAX, c.rate)) return { key: 'badTax' };
       n.tax = c.rate;
       return null;
     }
     const id = c.type === 'send' ? c.from : c.territory;
     const t = Number.isInteger(id) ? s.territories[id] : undefined;
-    if (!t || t.owner !== nationId) return 'You do not control that territory';
+    if (!t || t.owner !== nationId) return { key: 'notYours' };
 
     if (c.type === 'upgrade') {
-      if (!Object.hasOwn(R.UPGRADES, c.upgrade)) return 'Invalid upgrade';
+      if (!Object.hasOwn(R.UPGRADES, c.upgrade)) return { key: 'badUpgrade' };
       const level = t[c.upgrade], cost = R.upgradeCost(c.upgrade, level);
-      if (level >= R.UPGRADES[c.upgrade].max) return 'Already at maximum level';
-      if (n.gold < cost) return `Need ${cost} gold`;
+      if (level >= R.UPGRADES[c.upgrade].max) return { key: 'maxLevel' };
+      if (n.gold < cost) return { key: 'needGold', args: { n: cost } };
       n.gold -= cost;
       t[c.upgrade]++;
       return null;
     }
-    if (!Number.isInteger(c.troops) || c.troops < 1) return 'Invalid troop count';
+    if (!Number.isInteger(c.troops) || c.troops < 1) return { key: 'badTroops' };
     if (c.type === 'recruit') {
       const { gold, supplies, population } = R.RECRUIT;
-      if (n.gold < c.troops * gold) return 'Not enough gold';
-      if (n.supplies < c.troops * supplies) return 'Not enough military supplies';
-      if (t.population - c.troops * population < 10) return 'Not enough population here';
+      if (n.gold < c.troops * gold) return { key: 'noGold' };
+      if (n.supplies < c.troops * supplies) return { key: 'noSupplies' };
+      if (t.population - c.troops * population < 10) return { key: 'noPeople' };
       n.gold -= c.troops * gold;
       n.supplies -= c.troops * supplies;
       t.population -= c.troops * population;
       t.troops += c.troops;
       return null;
     }
-    if (c.type !== 'send') return 'Unknown command';
+    if (c.type !== 'send') return { key: 'unknownCommand' };
     const from = this.map.territories[c.from]!;
     const sea = !from.land.includes(c.to);
-    if (sea && !from.sea.includes(c.to)) return 'Target is out of reach';
-    if (c.troops > t.troops) return 'Not enough troops';
-    if (s.armies.filter((a) => a.owner === nationId).length >= 40) return 'Too many armies on the move';
+    if (sea && !from.sea.includes(c.to)) return { key: 'outOfReach' };
+    if (c.troops > t.troops) return { key: 'noTroops' };
+    if (s.armies.filter((a) => a.owner === nationId).length >= 40) return { key: 'tooManyArmies' };
     t.troops -= c.troops;
     s.armies.push({
       id: this.nextArmy++, owner: nationId, from: c.from, to: c.to, troops: c.troops, sea,
@@ -145,11 +145,11 @@ export class Game {
       t.troops = Math.max(1, Math.round((attack - defense) / atkMod));
       t.population *= 0.85;
       if (t.fort > 0) t.fort--;
-      if (loser !== null) this.note(`${s.nations[a.owner]!.name} took ${m.name} from ${s.nations[loser]!.name}`);
+      if (loser !== null) this.note('took', { a: a.owner, t: a.to, b: loser });
     } else {
       t.troops = Math.max(0, Math.round((defense - attack) / defMod));
-      if (a.owner === 0) this.note(`Your attack on ${m.name} was repelled`);
-      else if (t.owner === 0) this.note(`You held ${m.name} against ${s.nations[a.owner]!.name}`);
+      if (a.owner === 0) this.note('repelled', { t: a.to });
+      else if (t.owner === 0) this.note('held', { t: a.to, a: a.owner });
     }
   }
 
@@ -242,7 +242,7 @@ export class Game {
     for (const n of s.nations) {
       if (!n.alive || n.land > 0 || s.armies.some((a) => a.owner === n.id)) continue;
       n.alive = false;
-      this.note(`${n.name} has fallen`);
+      this.note('fallen', { a: n.id });
     }
     const alive = s.nations.filter((n) => n.alive);
     const winner = alive.find((n) => n.land >= R.VICTORY_SHARE) ?? (alive.length === 1 ? alive[0] : undefined);
@@ -252,8 +252,8 @@ export class Game {
     }
   }
 
-  private note(text: string) {
-    this.state.log.push({ tick: this.state.tick, text });
+  private note(key: string, args: Msg['args']) {
+    this.state.log.push({ tick: this.state.tick, key, args });
     if (this.state.log.length > 8) this.state.log.shift();
   }
 }

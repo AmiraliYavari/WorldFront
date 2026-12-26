@@ -11,7 +11,12 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@fontsource/exo-2": "^6.0.0",
+    "@fontsource/orbitron": "^6.0.0",
+    "@fontsource/vazirmatn": "^6.0.0",
     "d3-geo": "^3.1.2",
+    "i18n-iso-countries": "^7.14.0",
+    "lucide-react": "^1.96.0",
     "pixi.js": "^8.24.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -1,3 +1,10 @@
+import '@fontsource/exo-2/500.css';
+import '@fontsource/exo-2/700.css';
+import '@fontsource/exo-2/800.css';
+import '@fontsource/vazirmatn/400.css';
+import '@fontsource/vazirmatn/600.css';
+import '@fontsource/vazirmatn/800.css';
+import '@fontsource/orbitron/900.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';

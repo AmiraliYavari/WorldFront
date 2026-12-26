@@ -1,58 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFENSE, FORT_BONUS, RECRUIT, UPGRADES, upgradeCost, VICTORY_SHARE } from '../../shared/rules';
+import { Coins, Factory, Home, Minus, Mountain, Pause, Plus, Shield, Sprout, Swords, Users, Wheat, Wrench, X, Flag } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFENSE, FORT_BONUS, RECRUIT, UPGRADES, upgradeCost } from '../../shared/rules';
 import type { Command, TaxRate, Upgrade } from '../../shared/types';
 import { world } from './map';
 import { MapView, type Overlay } from './MapView';
 import { useGame } from './useGame';
+import { I18n, LANGS, translator, useI18n, type Lang } from './i18n';
+import { Menu } from './Menu';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-const num = (v: number) => v >= 10000 ? `${(v / 1000).toFixed(1)}k` : String(Math.floor(v));
-const signed = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
-
-function Backdrop() {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(() => { const view = new MapView(host.current!, true); return () => view.destroy(); }, []);
-  return <div className="backdrop" ref={host} aria-hidden />;
-}
-
-function Menu({ game, start }: { game: ReturnType<typeof useGame>; start: () => void }) {
-  const [panel, setPanel] = useState<'main' | 'custom' | 'help'>('main');
-  const [name, setName] = useState('Commander');
-  const [bots, setBots] = useState(6);
-  const play = (count: number) => { game.send({ t: 'create', name, bots: count }); start(); };
-  return (
-    <main className="menu">
-      <Backdrop />
-      <div className="menu-card">
-        <h1>WORLD<span>FRONT</span></h1>
-        <p className="sub">Global Strategy &amp; Warfare</p>
-        {panel === 'main' && <nav>
-          <button className="primary" onClick={() => play(6)}>Play</button>
-          {game.canResume && <button onClick={() => { game.resume(); start(); }}>Resume game</button>}
-          <button onClick={() => setPanel('custom')}>Custom game</button>
-          <button onClick={() => setPanel('help')}>How to play</button>
-          {['Multiplayer', 'Leaderboards', 'Statistics', 'Profile'].map((l) => <button key={l} disabled>{l}<small>coming later</small></button>)}
-        </nav>}
-        {panel === 'custom' && <form onSubmit={(e) => { e.preventDefault(); play(bots); }}>
-          <label>Nation name<input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} /></label>
-          <label>Rival nations: {bots}<input type="range" min={1} max={11} value={bots} onChange={(e) => setBots(+e.target.value)} /></label>
-          <button className="primary">Start game</button>
-          <button type="button" onClick={() => setPanel('main')}>Back</button>
-        </form>}
-        {panel === 'help' && <div className="help">
-          <p>Pick a homeland. An attack must be larger than the target’s defense strength. Select your territory, then click a neighbour to send troops. Right-click does the same.</p>
-          <p>Recruit battalions, build farms and industry, and fortify your borders. Mountains and forests favour the defender; sea landings are weaker.</p>
-          <p>Hold {Math.round(VICTORY_SHARE * 100)}% of the world’s land to win.</p>
-          <button onClick={() => setPanel('main')}>Back</button>
-        </div>}
-        <p className={game.online ? 'status' : 'status off'}>{game.online ? 'Server connected' : 'Connecting to server…'}</p>
-      </div>
-    </main>
-  );
-}
 
 function Battle({ game, exit }: { game: ReturnType<typeof useGame>; exit: () => void }) {
   const { state, speed, send } = game;
+  const { t: tr, num, place, nation, msg, font } = useI18n();
+  const signed = (v: number) => `${v >= 0 ? '+' : '−'}${num(Math.abs(Math.round(v * 10) / 10))}`;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<MapView | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -75,13 +36,13 @@ function Battle({ game, exit }: { game: ReturnType<typeof useGame>; exit: () => 
         const troops = Math.floor(state.territories[selected!]!.troops * share / 100);
         const target = state.territories[id]!;
         const need = target.troops * DEFENSE[world.territories[id]!.terrain] * (1 + target.fort * FORT_BONUS);
-        if (target.owner !== 0 && troops <= need) setToast(`Not enough: ${troops} sent against defense ${Math.ceil(need)}`);
+        if (target.owner !== 0 && troops <= need) setToast(msg({ key: 'tooWeak', args: { n: Math.ceil(need) } }));
         else if (troops > 0) order({ type: 'send', from: selected!, to: id, troops });
       } else setSelected(id);
     };
-    view.current.update(state, selected, overlay, speed);
-  }, [state, selected, share, overlay, speed, send, order]);
-  useEffect(() => { if (game.error) setToast(game.error.text); }, [game.error]);
+    view.current.update(state, selected, overlay, speed, num, font);
+  }, [state, selected, share, overlay, speed, send, order, num, font, msg]);
+  useEffect(() => { if (game.error) setToast(msg(game.error, state?.nations)); }, [game.error]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 2500);
@@ -100,76 +61,98 @@ function Battle({ game, exit }: { game: ReturnType<typeof useGame>; exit: () => 
   const info = selected === null ? null : world.territories[selected]!;
   const mine = t?.owner === 0 && state?.phase === 'running';
 
+  const stats = me ? [
+    ['gold', Coins, me.gold, me.income.gold], ['food', Wheat, me.food, me.income.food], ['supplies', Wrench, me.supplies, me.income.supplies],
+    ['population', Users, me.population, null], ['industry', Factory, me.industry, null], ['army', Swords, me.troops, null],
+  ] as const : [];
+  const icons = { farm: Sprout, factory: Factory, fort: Shield };
+
   return (
     <main className="battle">
       <div className="map" ref={host} />
       <header>
-        <button onClick={() => { game.leave(); exit(); }}>Menu</button>
-        {me && <dl>
-          <div><dt>Gold</dt><dd>{num(me.gold)} <i>{signed(me.income.gold)}</i></dd></div>
-          <div><dt>Food</dt><dd>{num(me.food)} <i className={me.income.food < 0 ? 'bad' : ''}>{signed(me.income.food)}</i></dd></div>
-          <div><dt>Supplies</dt><dd>{num(me.supplies)} <i className={me.income.supplies < 0 ? 'bad' : ''}>{signed(me.income.supplies)}</i></dd></div>
-          <div><dt>Population</dt><dd>{num(me.population)}</dd></div>
-          <div><dt>Industry</dt><dd>{me.industry}</dd></div>
-          <div><dt>Army</dt><dd>{num(me.troops)}</dd></div>
-        </dl>}
-        <div className="group" aria-label="Game speed">
-          {([0, 1, 2, 4] as const).map((v) => <button key={v} aria-pressed={speed === v} onClick={() => send({ t: 'speed', speed: v })}>{v ? `${v}×` : 'Pause'}</button>)}
+        <button className="btn3d mini" onClick={() => { game.leave(); exit(); }}><Home size={16} />{tr('menu')}</button>
+        <dl>
+          {stats.map(([key, Icon, value, income]) => <div key={key}>
+            <Icon size={18} />
+            <dt>{tr(key)}</dt>
+            <dd>{num(Math.floor(value))} {income !== null && <i className={income < 0 ? 'bad' : ''} dir="ltr">{signed(income)}</i>}</dd>
+          </div>)}
+        </dl>
+        <div className="group" dir="ltr">
+          {([0, 1, 2, 4] as const).map((v) => <button key={v} className="btn3d mini" aria-label={v ? `${v}×` : tr('pause')} aria-pressed={speed === v} onClick={() => send({ t: 'speed', speed: v })}>{v ? `${num(v)}×` : <Pause size={16} />}</button>)}
         </div>
       </header>
 
-      {state?.phase === 'spawn' && <div className="banner">Choose your homeland</div>}
-      {!game.online && <div className="banner warn">Connection lost. Reconnecting…</div>}
+      {state?.phase === 'spawn' && <div className="banner"><Flag size={18} />{tr('choose')}</div>}
+      {!game.online && <div className="banner warn">{tr('lost')}</div>}
       {toast && <div className="toast" role="alert">{toast}</div>}
 
       {state && state.phase !== 'spawn' && <aside className="board">
-        <h2>Standings</h2>
+        <h2>{tr('standings')}</h2>
         <ol>{[...state.nations].sort((a, b) => b.land - a.land).map((n) => <li key={n.id} className={n.alive ? '' : 'dead'}>
-          <span style={{ background: hex(n.color) }} />{n.name}<b>{(n.land * 100).toFixed(1)}%</b></li>)}</ol>
-        <ul>{state.log.slice(-3).reverse().map((l, i) => <li key={`${l.tick}-${i}`}>{l.text}</li>)}</ul>
+          <span style={{ background: hex(n.color) }} /><bdi>{nation(n)}</bdi><b>{num(n.land * 100)}%</b></li>)}</ol>
+        <ul>{state.log.slice(-3).reverse().map((l, i) => <li key={`${l.tick}-${i}`}>{msg(l, state.nations)}</li>)}</ul>
       </aside>}
 
       {t && info && state && <section className="panel">
-        <button className="close" onClick={() => setSelected(null)} aria-label="Close">×</button>
-        <h2>{info.name}</h2>
-        <p>{t.owner === null ? 'Neutral' : state.nations[t.owner]!.name} · {info.terrain}</p>
-        <p>Troops <b>{Math.floor(t.troops)}</b> · People <b>{num(t.population)}</b> · Fort <b>{t.fort}</b></p>
-        {t.owner !== 0 && <p>Defense strength <b>{Math.ceil(t.troops * DEFENSE[info.terrain] * (1 + t.fort * FORT_BONUS))}</b>: send more than this to capture</p>}
+        <button className="btn3d mini close" onClick={() => setSelected(null)} aria-label={tr('close')}><X size={14} /></button>
+        <h2>{place(info.id)}</h2>
+        <p><bdi>{t.owner === null ? tr('neutral') : nation(state.nations[t.owner]!)}</bdi> · <Mountain size={13} /> {tr(info.terrain)}</p>
+        <p>{tr('troops')} <b>{num(Math.floor(t.troops))}</b> · {tr('people')} <b>{num(Math.floor(t.population))}</b> · {tr('fort')} <b>{num(t.fort)}</b></p>
+        {t.owner !== 0 && <p><Shield size={13} /> {tr('defense')} <b>{num(Math.ceil(t.troops * DEFENSE[info.terrain] * (1 + t.fort * FORT_BONUS)))}</b></p>}
         {mine && me && <>
-          <label>Send {share}% per order<input type="range" min={10} max={100} step={5} value={share} onChange={(e) => setShare(+e.target.value)} /></label>
+          <label>{tr('sendShare')}: {num(share)}<input type="range" min={10} max={100} step={5} value={share} onChange={(e) => setShare(+e.target.value)} /></label>
           <div className="row">
-            {[10, 50].map((n) => <button key={n} disabled={me.gold < n * RECRUIT.gold || me.supplies < n * RECRUIT.supplies || t.population - n < 10}
-              onClick={() => order({ type: 'recruit', territory: info.id, troops: n })}>Recruit {n}<small>{n * RECRUIT.gold} gold, {n * RECRUIT.supplies} supplies</small></button>)}
+            {[10, 50].map((n) => <button key={n} className="btn3d action primary" disabled={me.gold < n * RECRUIT.gold || me.supplies < n * RECRUIT.supplies || t.population - n < 10}
+              onClick={() => order({ type: 'recruit', territory: info.id, troops: n })}>
+              <Swords size={18} />{tr('recruit')} {num(n)}<small><Coins size={11} /> {num(n * RECRUIT.gold)} · <Wrench size={11} /> {num(n * RECRUIT.supplies)}</small></button>)}
           </div>
           <div className="row">
             {(Object.keys(UPGRADES) as Upgrade[]).map((u) => {
-              const u_ = UPGRADES[u], max = t[u] >= u_.max, cost = upgradeCost(u, t[u]);
-              return <button key={u} title={u_.effect} disabled={max || me.gold < cost} onClick={() => order({ type: 'upgrade', territory: info.id, upgrade: u })}>
-                {u_.label} {t[u]}/{u_.max}<small>{max ? 'maximum' : `${cost} gold`}</small></button>;
+              const max = t[u] >= UPGRADES[u].max, cost = upgradeCost(u, t[u]), Icon = icons[u];
+              return <button key={u} className="btn3d action" disabled={max || me.gold < cost} onClick={() => order({ type: 'upgrade', territory: info.id, upgrade: u })}>
+                <Icon size={18} />{tr(u === 'fort' ? 'fortify' : u)}<small>{num(t[u])}/{num(UPGRADES[u].max)}</small>
+                <small>{max ? tr('maximum') : <><Coins size={11} /> {num(cost)}</>}</small></button>;
             })}
           </div>
-          <label>Taxes<select value={me.tax} onChange={(e) => order({ type: 'tax', rate: e.target.value as TaxRate })}>
-            <option value="low">Low: fast growth</option><option value="normal">Normal</option><option value="high">High: more gold</option>
+          <label>{tr('taxes')}<select value={me.tax} onChange={(e) => order({ type: 'tax', rate: e.target.value as TaxRate })}>
+            {(['low', 'normal', 'high'] as const).map((r) => <option key={r} value={r}>{tr(r)}</option>)}
           </select></label>
         </>}
       </section>}
 
       <footer>
-        <div className="group">{(['political', 'military', 'terrain'] as const).map((o) => <button key={o} aria-pressed={overlay === o} onClick={() => setOverlay(o)}>{o}</button>)}</div>
-        <div className="group"><button onClick={() => view.current?.zoom(1.4)} aria-label="Zoom in">+</button><button onClick={() => view.current?.zoom(1 / 1.4)} aria-label="Zoom out">−</button></div>
+        <div className="group">{(['political', 'military', 'terrain'] as const).map((o) => <button key={o} className="btn3d mini" aria-pressed={overlay === o} onClick={() => setOverlay(o)}>{tr(o)}</button>)}</div>
+        <div className="group"><button className="btn3d mini" onClick={() => view.current?.zoom(1.4)} aria-label={tr('zoomIn')}><Plus size={16} /></button><button className="btn3d mini" onClick={() => view.current?.zoom(1 / 1.4)} aria-label={tr('zoomOut')}><Minus size={16} /></button></div>
       </footer>
 
       {state?.phase === 'over' && <div className="end">
-        <h2>{state.winner === 0 ? 'Victory' : 'Defeat'}</h2>
-        <p>{state.winner === null ? '' : `${state.nations[state.winner]!.name} dominates the world.`}</p>
-        <button className="primary" onClick={exit}>Back to menu</button>
+        <h2>{tr(state.winner === 0 ? 'victory' : 'defeat')}</h2>
+        <p>{state.winner === null ? '' : tr('dominates').replace('{a}', nation(state.nations[state.winner]!))}</p>
+        <button className="btn3d primary" onClick={exit}>{tr('toMenu')}</button>
       </div>}
     </main>
   );
 }
 
+const readLang = (): Lang => {
+  try { const v = localStorage.getItem('worldfront.lang'); if (v && v in LANGS) return v as Lang; } catch { /* storage blocked */ }
+  return 'fa';
+};
+
 export function App() {
   const game = useGame();
   const [playing, setPlaying] = useState(false);
-  return playing ? <Battle game={game} exit={() => setPlaying(false)} /> : <Menu game={game} start={() => setPlaying(true)} />;
+  const [lang, setLang] = useState(readLang);
+  const i18n = useMemo(() => ({ ...translator(lang), setLang }), [lang]);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = lang; root.dir = i18n.rtl ? 'rtl' : 'ltr';
+    root.style.setProperty('--font', i18n.font);
+    try { localStorage.setItem('worldfront.lang', lang); } catch { /* storage blocked */ }
+  }, [lang, i18n]);
+  return <I18n.Provider value={i18n}>
+    {playing ? <Battle game={game} exit={() => setPlaying(false)} /> : <Menu game={game} start={() => setPlaying(true)} />}
+  </I18n.Provider>;
 }

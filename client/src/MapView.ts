@@ -34,6 +34,8 @@ export class MapView {
   private selected: number | null = null;
   private overlay: Overlay = 'political';
   private tickAt = 0;
+  private format: (n: number) => string = String;
+  private font = 'sans-serif';
   private tickMs = 1000;
   private ready = false;
   private dead = false;
@@ -61,7 +63,7 @@ export class MapView {
     for (const t of world.territories) { const g = new Graphics(); this.shapes[t.id] = g; this.camera.addChild(g); }
     this.camera.addChild(this.frontiers, this.marks, this.armies);
     if (!this.ambient) for (const t of world.territories) {
-      const label = new Text({ text: '', style: { fontFamily: 'system-ui, sans-serif', fontSize: 12, fontWeight: '600', fill: 0xf2f3f5, stroke: { color: 0x07080a, width: 3 } } });
+      const label = new Text({ text: '', style: { fontFamily: 'system-ui, sans-serif', fontSize: 14, fontWeight: '700', fill: 0xf2f3f5, stroke: { color: 0x07080a, width: 2.5 } } });
       label.anchor.set(0.5); label.position.set(...t.center); label.visible = false;
       this.labels[t.id] = label; this.camera.addChild(label);
     }
@@ -138,7 +140,8 @@ export class MapView {
     on('pointercancel', (e) => pointers.delete(e.pointerId));
   }
 
-  update(state: GameState | null, selected: number | null, overlay: Overlay, speed: number) {
+  update(state: GameState | null, selected: number | null, overlay: Overlay, speed: number, format: (n: number) => string, font: string) {
+    this.format = format; this.font = font;
     if (state && state.tick !== this.state?.tick) { this.tickAt = performance.now(); }
     this.tickMs = speed ? 1000 / speed : 0;
     this.state = state; this.selected = selected; this.overlay = overlay;
@@ -191,7 +194,8 @@ export class MapView {
       const roomy = Math.sqrt(t.area) * 0.11 * k > 14 || t.id === this.selected;
       label.visible = !!ts && roomy;
       if (!label.visible) continue;
-      const text = String(Math.floor(ts!.troops));
+      const text = this.format(Math.floor(ts!.troops));
+      if (label.style.fontFamily !== this.font) label.style.fontFamily = this.font;
       if (label.text !== text) label.text = text;
       label.scale.set(1 / k);
     }

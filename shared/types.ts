@@ -1,6 +1,6 @@
 export type Terrain = 'plains' | 'forest' | 'desert' | 'mountain';
 export interface Territory {
-  id: number; name: string; terrain: Terrain; area: number;
+  id: number; name: string; code: string | null; terrain: Terrain; area: number;
   center: [number, number]; rings: number[][]; land: number[]; sea: number[];
 }
 export interface WorldMap {
@@ -25,11 +25,17 @@ export interface Army {
   id: number; owner: number; from: number; to: number; troops: number;
   start: number; arrive: number; sea: boolean;
 }
+/** A translatable message: the client turns the key and arguments into text. */
+export interface Msg {
+  key: string;
+  /** a, b: nation ids · t: territory id · n: number */
+  args?: { a?: number; b?: number; t?: number; n?: number };
+}
 export interface GameState {
   phase: 'spawn' | 'running' | 'over';
   tick: number; winner: number | null;
   territories: TerritoryState[]; nations: Nation[]; armies: Army[];
-  log: { tick: number; text: string }[];
+  log: ({ tick: number } & Msg)[];
 }
 export type Command =
   | { type: 'send'; from: number; to: number; troops: number }
@@ -47,4 +53,4 @@ export type ClientMessage =
 export type ServerMessage =
   | { t: 'joined'; token: string; you: number }
   | { t: 'state'; state: GameState; speed: Speed }
-  | { t: 'error'; message: string; fatal?: boolean };
+  | ({ t: 'error'; fatal?: boolean } & Msg);

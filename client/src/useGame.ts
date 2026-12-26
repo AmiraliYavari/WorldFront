@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientMessage, GameState, ServerMessage, Speed } from '../../shared/types';
+import type { ClientMessage, GameState, Msg, ServerMessage, Speed } from '../../shared/types';
 
 const KEY = 'worldfront.token';
 const store = {
@@ -14,7 +14,7 @@ export function useGame() {
   const [state, setState] = useState<GameState | null>(null);
   const [speed, setSpeed] = useState<Speed>(1);
   const [online, setOnline] = useState(false);
-  const [error, setError] = useState<{ text: string; at: number } | null>(null);
+  const [error, setError] = useState<(Msg & { at: number }) | null>(null);
   const [canResume, setCanResume] = useState(() => !!store.get());
   const active = useRef(false);
 
@@ -34,7 +34,7 @@ export function useGame() {
         if (m.t === 'joined') { store.set(m.token); setCanResume(true); active.current = true; }
         else if (m.t === 'state') { setState(m.state); setSpeed(m.speed); }
         else {
-          setError({ text: m.message, at: Date.now() });
+          setError({ key: m.key, args: m.args, at: Date.now() });
           if (m.fatal) { store.set(null); active.current = false; setCanResume(false); setState(null); }
         }
       };
